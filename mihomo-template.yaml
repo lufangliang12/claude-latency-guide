@@ -1,0 +1,114 @@
+# Mihomo 客户端模板（脱敏）— Muse 国内延迟方案
+# 把所有 <占位符> 换成你自己的值。原则：全手动选择、不自动切换、Muse 固定出口。
+
+mixed-port: 7890
+allow-lan: true
+mode: rule
+log-level: info
+ipv6: false
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  respect-rules: true
+  nameserver:
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
+  fallback:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+
+proxies:
+  # Muse 固定出口：您的服务器 Cloudflare Tunnel + 优选 IP 入口（用扫描脚本选出）
+  - name: "您的服务器 CF优选 VLESS-WS 01"
+    type: vless
+    server: <您的优选IPxx-1>            # cf-preferred-ip-scan.py 选出的 IP
+    port: 443
+    uuid: <你的UUID>
+    network: ws
+    tls: true
+    servername: <your-tunnel-host.example.com>
+    ws-opts:
+      path: <你的WS路径>
+      headers:
+        Host: <your-tunnel-host.example.com>
+    # 进阶 ECH（先在备用组验证）:
+    # ech-opts:
+    #   enable: true
+    #   query-server-name: cloudflare-ech.com
+
+  - name: "您的服务器 CF优选 VLESS-WS 02"
+    type: vless
+    server: <您的优选IPxx-2>
+    port: 443
+    uuid: <你的UUID>
+    network: ws
+    tls: true
+    servername: <your-tunnel-host.example.com>
+    ws-opts:
+      path: <你的WS路径>
+      headers:
+        Host: <your-tunnel-host.example.com>
+
+  # 日常直连节点（欧洲机，不要给 Muse 用）
+  - name: "您的服务器 直连 VLESS-Reality"
+    type: vless
+    server: <您的服务器IPxx>
+    port: <NAT映射端口>
+    uuid: <你的UUID>
+    network: tcp
+    tls: true
+    flow: xtls-rprx-vision
+    servername: www.microsoft.com
+    reality-opts:
+      public-key: <Reality公钥>
+      short-id: <short-id>
+    client-fingerprint: chrome
+
+proxy-groups:
+  # Muse 专用：固定您的服务器 CF 出口，手动选，永不自动切换
+  - name: Muse组
+    type: select
+    proxies:
+      - "您的服务器 CF优选 VLESS-WS 01"
+      - "您的服务器 CF优选 VLESS-WS 02"
+
+  # 日常流量：手动选
+  - name: 节点选择
+    type: select
+    proxies:
+      - "您的服务器 CF优选 VLESS-WS 01"
+      - "您的服务器 直连 VLESS-Reality"
+      - DIRECT
+
+  # 实验/免费节点只放这里验证
+  - name: 备用组
+    type: select
+    proxies:
+      - "您的服务器 直连 VLESS-Reality"
+      - "您的服务器 CF优选 VLESS-WS 02"
+
+rule-providers:
+  cn-direct:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs"
+    path: ./ruleset/cn-direct.mrs
+    interval: 86400
+
+rules:
+  # Muse 域名整组固定出口，一个都不能漏
+  - DOMAIN-SUFFIX,claude.ai,Muse组
+  - DOMAIN-SUFFIX,claude.com,Muse组
+  - DOMAIN-SUFFIX,anthropic.com,Muse组
+  - DOMAIN-SUFFIX,muse.ai,Muse组
+  # 国内直连
+  - RULE-SET,cn-direct,DIRECT
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT,no-resolve
+  - MATCH,节点选择
